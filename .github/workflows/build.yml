@@ -3,8 +3,11 @@ name: Build
 on:
   push:
     branches: [main]
-    tags: ["v*"]
   workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
 
 env:
   GODOT_VERSION: 4.7.2
@@ -16,6 +19,26 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Pick release version
+        id: version
+        run: |
+          last=$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)
+          types=$(git log --format=%s ${last:+$last..}HEAD | grep -oE '^[a-z]+' | sort -u || true)
+          if [ -z "$last" ]; then
+            next=v0.1.0
+          else
+            IFS=. read -r major minor patch <<< "${last#v}"
+            if grep -qx feat <<< "$types"; then
+              next=v$major.$((minor + 1)).0
+            elif grep -qxE 'fix|perf' <<< "$types"; then
+              next=v$major.$minor.$((patch + 1))
+            fi
+          fi
+          echo "tag=$next" >> "$GITHUB_OUTPUT"
+          echo "Release: ${next:-none}"
 
       - name: Cache Godot and export templates
         id: cache
@@ -65,11 +88,12 @@ jobs:
           path: build/macos
 
       - name: Publish release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: steps.version.outputs.tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           (cd build/windows && zip -q ../meadowfolk-windows.zip Meadowfolk.exe)
           (cd build/linux && zip -q ../meadowfolk-linux.zip Meadowfolk.x86_64)
           cp build/macos/Meadowfolk.zip build/meadowfolk-macos.zip
-          gh release create "$GITHUB_REF_NAME" build/meadowfolk-*.zip --title "Meadowfolk $GITHUB_REF_NAME" --generate-notes
+          tag=${{ steps.version.outputs.tag }}
+          gh release create "$tag" build/meadowfolk-*.zip --target "$GITHUB_SHA" --title "Meadowfolk $tag" --generate-notes

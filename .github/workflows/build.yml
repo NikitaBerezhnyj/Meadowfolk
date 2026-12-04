@@ -1,0 +1,62 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+env:
+  GODOT_VERSION: 4.7.2
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache Godot and export templates
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/godot
+            ~/.local/share/godot/export_templates
+          key: godot-${{ env.GODOT_VERSION }}
+
+      - name: Install Godot and export templates
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          base=https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable
+          mkdir -p ~/godot ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
+          curl -sSLO $base/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip
+          curl -sSLO $base/Godot_v${GODOT_VERSION}-stable_export_templates.tpz
+          unzip -q Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip -d ~/godot
+          unzip -q Godot_v${GODOT_VERSION}-stable_export_templates.tpz
+          mv templates/* ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable/
+
+      - name: Import assets
+        run: ~/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64 --headless --import
+
+      - name: Export
+        run: |
+          godot=~/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64
+          mkdir -p build/windows build/linux build/macos
+          $godot --headless --export-release "Windows" build/windows/Meadowfolk.exe
+          $godot --headless --export-release "Linux" build/linux/Meadowfolk.x86_64
+          $godot --headless --export-release "macOS" build/macos/Meadowfolk.zip
+          test -f build/windows/Meadowfolk.exe && test -f build/linux/Meadowfolk.x86_64 && test -f build/macos/Meadowfolk.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: meadowfolk-windows
+          path: build/windows
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: meadowfolk-linux
+          path: build/linux
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: meadowfolk-macos
+          path: build/macos

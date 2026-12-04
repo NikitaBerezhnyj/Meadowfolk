@@ -3,6 +3,7 @@ name: Build
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   workflow_dispatch:
 
 env:
@@ -11,6 +12,8 @@ env:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
@@ -60,3 +63,13 @@ jobs:
         with:
           name: meadowfolk-macos
           path: build/macos
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd build/windows && zip -q ../meadowfolk-windows.zip Meadowfolk.exe)
+          (cd build/linux && zip -q ../meadowfolk-linux.zip Meadowfolk.x86_64)
+          cp build/macos/Meadowfolk.zip build/meadowfolk-macos.zip
+          gh release create "$GITHUB_REF_NAME" build/meadowfolk-*.zip --title "Meadowfolk $GITHUB_REF_NAME" --generate-notes
